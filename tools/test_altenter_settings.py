@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -195,6 +196,23 @@ class AltEnterTests(unittest.TestCase):
                 self.assertNotIn('日本語', action[1])
                 self.assertIn('%26', action[1])
                 self.assertIn('%25', action[1])
+
+    def test_environment_path_is_expanded_only_for_properties(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, RC_ROOT=root, RC_DIR="My Folder"):
+            folder = Path(root) / "My Folder"
+            folder.mkdir()
+            literal = Path(root) / "%RC_DIR%"
+            literal.mkdir()
+            text = r'"%rc_root%\%RC_DIR%"'
+            for mode in ("properties", "application", "web"):
+                settings = self.settings(action=mode)
+                for value, target in ((text, folder), (str(literal), literal)):
+                    self.assertEqual(config.build_action(settings, value), ("properties", str(target), "", ""))
+            for value, prefer in ((text, False), (r"%RC_ROOT%\missing;tail", True)):
+                app = self.settings(action="application", executable="tool.exe", properties_first=prefer)
+                web = self.settings(action="web", url="https://example.org/?q=%param%", properties_first=prefer)
+                self.assertEqual(config.build_action(app, value)[2], subprocess.list2cmdline([value]))
+                self.assertEqual(config.build_action(web, value)[1], "https://example.org/?q=" + urllib.parse.quote_plus(value))
 
     def test_properties_and_priority_for_files_and_folders(self):
         with tempfile.TemporaryDirectory() as directory:

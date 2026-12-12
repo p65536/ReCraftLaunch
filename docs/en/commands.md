@@ -32,9 +32,11 @@ Main input uses `name;arg1 arg2`, or `name;"argument 1" arg2` for spaces. Only t
 | Copy registered Link string | F12 | Normal JSON action, following aliases to the terminal Link; no OS search, absolute-path conversion or existence check; ends input and deactivates regardless of outcome; no history added |
 | Pass input elsewhere / show properties | Alt+Enter / Ctrl+Alt+Enter / Shift+Alt+Enter / Ctrl+Shift+Alt+Enter | config > Alt+Enter action; four independent keys, separate from registered command Modifiers; properties options belong to plain Alt+Enter only; all disabled by default, preserving input, selection and focus; enabled actions end input; never adds history; leaves focus changes to the target application |
 | Remove the current candidate from history | Ctrl+K | When history is enabled |
-| Open a file or folder context menu | Ctrl+\ (106-key layout) / Ctrl+/ (101-key layout) | Existing path before the first `;`, optionally enclosed in one quote pair; missing target, empty input, or name alone preserves input, selection, and history |
+| Open a file or folder context menu | Ctrl+\ (106-key layout) / Ctrl+/ (101-key layout) | Existing path before the first `;`, optionally enclosed in one quote pair. Input stays open with text, cursor position, selection, and history intact whether you cancel, choose an item, or the target is missing |
 | Register a command from a target file | Drop a file onto the main window | Review in the editor before saving |
 | Activate the main window | Key configured under config > Hotkey options | Choose Activate or Toggle in the same submenu |
+
+You can use environment variables in paths when opening files and folders, completing paths, opening context menus or showing properties with plain Alt+Enter. The literal path takes priority. Completion keeps the variable name as typed.
 
 ## Built-in commands
 

@@ -1,5 +1,13 @@
 # ReCraftLaunch Release Notes {#release_notes}
 
+## 1.0.2 - 2026-12-12
+
+- **Improvements**
+  - You can now use environment variables in paths entered in the main input field to open files and folders, open context menus, or show properties with plain Alt+Enter. If the path exists exactly as typed, it takes priority.
+  - File and folder completion keeps environment variables as typed, including in paths within arguments. Launch arguments, history, and input sent to external applications or web searches retain the original variable names.
+- **Fixes**
+  - Canceling a file or folder context menu or choosing an item now keeps the main input open and preserves the text, cursor position, selection, and history.
+
 ## 1.0.1 - 2026-11-18
 
 - **Additions**

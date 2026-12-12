@@ -82,6 +82,8 @@ Use bit masks such as ckit.MODKEY_CTRL when testing named-command modifiers. A h
 
 window.keymap handles a main-input key without automatically ending input or recording history. window.cmd_keymap is checked first and normally ends input and records its text. Standard Alt+Enter preserves input, selection and focus when disabled, and ends input when enabled. Standard F12 ends input regardless of the result. Neither adds history. F12 deactivates the main window. External launches leave focus changes to the target application. Both keymaps pass the entire input as one args element and as arg_string, without parsing semicolons or quotes. To bind an existing application command, use a callable such as window.command.ConsoleToggle, without parentheses. Key strings accept C-/Ctrl-, S-/Shift-, A-/Alt-, W-/Win- combinations, for example C-S-F9; key names are case-insensitive. Assigning a key replaces its existing binding. Use del window.keymap["C-F9"] to remove that binding; it does not restore the previous function.
 
+When you bind `window.command.ContextMenu` directly in either keymap, canceling the menu or choosing an item keeps input open and leaves history unchanged.
+
 ### Command names and JSON
 
 JSON names cannot contain the semicolon (`;`) argument separator or any whitespace, including leading, trailing, or internal spaces, tabs, line breaks, and full-width spaces (`str.isspace()`). The empty name remains valid. An empty JSON registration, such as `{"about": {}}`, takes priority over a same-name built-in and does nothing for named input or aliases. See <a href="command_json.html">commands.json Format</a> for the JSON schema and GUI validation of the empty command.

@@ -24,7 +24,12 @@ import clnch_resource
 import clnch_standard
 import clnch_statusbar
 import clnch_strings as strings
-from clnch_cmdstore import load_commands, unquote_path, validate_link
+from clnch_cmdstore import (
+    _existing_input_path,
+    load_commands,
+    unquote_path,
+    validate_link,
+)
 from clnch_commandexecutor import execution_error_context
 
 import ckit
@@ -1368,12 +1373,14 @@ class MainWindow(ckit.TextWindow):
     # コンテキストメニューを開く
     # 
     #  引数に与えられたファイルに関して、コンテキストメニューを開きます。
+    #  入力どおりのパスが存在しなければ、環境変数を一度だけ展開して調べます。
     #  パス全体を囲む引用符一組を除去します。入力キー経由では最初のセミコロンまでをパスとし、対象なしなら入力・選択・履歴を保持します。
     # 
     # \~english
     # Open a context menu
     # 
     #  Open a context menu for the file given as an argument.
+    #  If the literal path does not exist, try expanding environment variables once.
     #  Remove one enclosing path quote pair. Input keys use the path before the first semicolon and preserve input, selection and history if absent.
     # 
     # \~
@@ -1383,8 +1390,8 @@ class MainWindow(ckit.TextWindow):
         path = info.args[0]
         if getattr(info, "arg_string", None) == path:
             path = path.partition(";")[0]
-        path = unquote_path(path)
-        if not os.path.exists(path):
+        path = _existing_input_path(unquote_path(path))
+        if path is None:
             return
         dirname, name = os.path.split(os.path.normpath(path))
 

@@ -3,7 +3,7 @@ import os
 
 import clnch_altenterconfig
 import clnch_misc
-from clnch_cmdstore import unquote_path
+from clnch_cmdstore import _existing_input_path, _expand_input_path, unquote_path
 from clnch_commandplatform import split_commandline_args
 
 import ckit
@@ -89,9 +89,11 @@ class _LauncherInputHandlers:
         text = commandline.getText()
         # NamedCommand bindings can be moved between keymaps by custom.py.
         if (getattr(func, "owner", None) is self.window
-                and getattr(func, "name", None) == "ContextMenu"
-                and not os.path.exists(unquote_path(text.partition(";")[0]))):
-            return True
+                and getattr(func, "name", None) == "ContextMenu"):
+            if _existing_input_path(unquote_path(text.partition(";")[0])) is None:
+                return True
+            quit = False
+            append_history = False
         args = [text]
 
         if append_history:
@@ -168,6 +170,7 @@ class commandline_Launcher:
     #  @param update_info 入力文字列と選択範囲を持つUpdateInfo。
     #  @return ディレクトリ・ファイル・登録コマンド名の候補文字列リスト。
     #  commandsモードは登録名のみ、offは空リスト。履歴との統合は入力仲介側で行います。
+    #  パスと引数の補完では列挙先だけ環境変数を展開し、入力中の表記を保ちます。
     #  統合候補は大文字・小文字を区別せず重複を除き、名前全体の補完では登録名の表記を優先します。
     #  ファイル列挙失敗は抑止し、その種類の候補を省略して入力を継続します。
     #
@@ -175,6 +178,7 @@ class commandline_Launcher:
     #  @param update_info UpdateInfo containing input text and selection.
     #  @return List of directory, file and registered-command name candidates.
     #  commands mode returns names only; off returns an empty list. The input router merges history.
+    #  Path and argument completion expands environment variables only for enumeration, preserving the typed prefix.
     #  Merged candidates deduplicate case-insensitively; whole-name completion prefers the registered spelling.
     #  Suppress file-enumeration errors, omit affected candidates and continue input.
     #
@@ -209,6 +213,12 @@ class commandline_Launcher:
 
         if len(directory) > 0:
             try:
+                if "%" in directory and not left_lower.startswith(("http:", "https:")):
+                    # A leading quote in the first field is still open while typing.
+                    directory = directory.removeprefix('"')
+                    expanded = _expand_input_path(directory)
+                    if expanded != directory and not os.path.isdir(directory):
+                        directory = expanded
                 path = ckit.joinPath(basedir, directory)
 
                 drive, tail = os.path.splitdrive(path)
@@ -291,6 +301,7 @@ class commandline_Launcher:
 # コマンドラインでファイルパスを起動する機能
 #  onEnter(commandline, text, mod)は先頭のセミコロン区切りをパスとして実在を調べ、不在ならFalseを返します。
 #  パス全体を囲むダブルクォートは一組だけ除去し、履歴には元の入力を保持します。
+#  入力どおりのパスが存在しなければ、パス内の環境変数を一度だけ展開して調べます。
 #  association_listの(空白区切りのパターン群, 関数)が一致すれば、パスを含むWindows解析済みargsとmodで関数を予約します。arg_stringは引用したパスと原文の引数です。
 #  未一致なら最初のセミコロン以降を再引用せず、原文のまま既定JobQueueからShellへ渡します。
 #  受付時は履歴・入力終了を処理してTrueを返します。onCandidateは空リスト、onStatusStringはNoneです。
@@ -300,6 +311,7 @@ class commandline_Launcher:
 # Open file paths from the command line
 #  onEnter(commandline, text, mod) treats the first semicolon-separated field as a path and returns False if absent.
 #  Remove only one pair of double quotes enclosing the entire path; keep the original input in history.
+#  If the literal path does not exist, try expanding environment variables in the path once.
 #  A matching association_list entry (space-separated patterns, callable) schedules it with Windows-parsed args including the path and mod; arg_string contains the quoted path and original argument text.
 #  Otherwise pass the original text after the first semicolon to the Shell on the default JobQueue, without re-quoting.
 #  Handle history/input exit on acceptance and return True. onCandidate returns [], onStatusString returns None.
@@ -315,9 +327,9 @@ class commandline_ExecuteFile:
 
     def onEnter(self, commandline, text, mod):
         file, separator, arg_string = text.partition(";")
-        file = unquote_path(file)
+        file = _existing_input_path(unquote_path(file))
 
-        if not os.path.exists(file):
+        if file is None:
             return False
 
         for association in self.main_window.association_list:

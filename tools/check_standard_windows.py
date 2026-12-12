@@ -3658,6 +3658,7 @@ if not close_output:
                     clnch_configmenu._saveAltEnterSettings(self.window, key, action="web",
                         url=f"https://example.org/{key}?q=%param%")
                 path = str(probe)
+                self.enterContext(patch.dict(os.environ, RC_PROBE=path))
                 for key, mod in targets:
                     with self.subTest(key=key), patch.object(pyauto, "shellExecute") as shell:
                         self.input_action(path, lambda mod=mod: self.key(ckit.VK_RETURN, mod, system=True))
@@ -3667,6 +3668,13 @@ if not close_output:
                             self.assertIsNone(shell.call_args.args[0])
                         else:
                             self.assertEqual(shell.call_args.args[0], "properties")
+                    with patch.object(pyauto, "shellExecute") as shell:
+                        self.input_action("%rc_probe%", lambda mod=mod: self.key(ckit.VK_RETURN, mod, system=True))
+                        self.pump(lambda: shell.called)
+                        if key:
+                            shell.assert_called_once_with(None, f"https://example.org/{key}?q=%25rc_probe%25", "", "")
+                        else:
+                            shell.assert_called_once_with("properties", path, "", "")
                     # All other keys remain enabled, so a fallback would incorrectly end input.
                     clnch_configmenu._saveAltEnterSettings(self.window, key, action="none")
                     def disabled(mod=mod):
@@ -4237,6 +4245,35 @@ if not close_output:
                     self.assertEqual(result["cwd"], str(data))
                     self.assertEqual((result["minimized"], result["maximized"]), (route == "json", False))
 
+            def test_native_environment_path_launch_and_completion(self):
+                self.window.input_settings.update(HISTORY_MODE="session", COMPLETION_MODE="standard")
+                self.window.association_list = []
+                folder = data / "environment 日本語"
+                folder.mkdir()
+                (folder / "Documents").mkdir()
+                (folder / "file.txt").touch()
+                self.enterContext(patch.dict(os.environ, RC_BIN=str(pythonw.parent), RC_HOME=str(folder)))
+                output = data / "environment-launch.json"
+                raw = self.probe_action(output)["args"] + '  "%RC_HOME%" "" a;b  '
+                text = r'"%rc_bin%\pythonw.exe";' + raw
+                self.input_action(text, lambda: self.key(ckit.VK_RETURN))
+                result = self.result(output)
+                self.assertEqual(result["args"], ["%RC_HOME%", "", "a;b"])
+                self.assertTrue(result["command_line"].endswith(raw))
+                self.assertEqual(result["cwd"], str(pythonw.parent))
+                self.assertEqual(self.window.commandline_history[0], text)
+
+                clnch_ini.set("MISC", "auto_complete", "1")
+                for prefix in ("", '"', 'probe;one "', "probe;one "):
+                    for suffix, candidate in (("Do", "Documents" + ("/" if ckit.pathSlash() else "\\")),
+                                              ("fi", "file.txt")):
+                        base = prefix + "%rc_home%\\"
+                        def complete(base=base, candidate=candidate):
+                            self.key(ckit.VK_TAB)
+                            self.assertEqual(self.window.commandline_edit.getText(), base + candidate)
+                        with self.subTest(prefix=prefix, suffix=suffix):
+                            self.input_action(base + suffix, complete)
+
             def test_native_quoted_file_and_folder_input_history(self):
                 self.window.input_settings.update(HISTORY_MODE="session")
                 folder = data / "引用符  folder"
@@ -4259,42 +4296,99 @@ if not close_output:
                 folder.mkdir()
                 document = folder / "a file.txt"
                 document.touch()
+                self.enterContext(patch.dict(os.environ, RC_MENU=str(folder)))
                 for layout, key in (("101", "C-Slash"), ("106", "C-BackSlash")):
                     clnch_ini.set("MISC", "default_keymap", layout)
                     self.window.configure()
                     self.window.input_settings.update(HISTORY_MODE="session")
                     binding = self.window.cmd_keymap[key]
                     event = next(event for event, func in self.window.cmd_keymap.table.items() if func is binding)
+                    def unchanged(text, selection, event=event):
+                        edit = self.window.commandline_edit
+                        edit.setSelection(selection)
+                        session = self.window.keydown_hook.__self__
+                        history = self.window.commandline_history[:]
+                        with patch.object(self.window, "quit", wraps=self.window.quit) as quit_input:
+                            self.key(event.vk, event.mod)
+                            quit_input.assert_not_called()
+                        self.assertIs(self.window.commandline_edit, edit)
+                        self.assertIs(self.window.keydown_hook.__self__, session)
+                        self.assertEqual(edit.getText(), text)
+                        self.assertEqual(edit.getSelection(), selection)
+                        self.assertEqual(self.window.commandline_history, history)
                     for text in ("", "unknown-menu-target", str(document) + ".missing",
                                  '"' + str(document), str(document) + '"', '""' + str(document) + '""',
-                                 '"' + str(document) + '.missing"', "unknown;raw;tail"):
-                        def unchanged(text=text, event=event):
-                            edit = self.window.commandline_edit
-                            edit.setSelection([0, len(text)])
-                            session = self.window.keydown_hook.__self__
-                            history = self.window.commandline_history[:]
-                            with patch.object(self.window, "quit", wraps=self.window.quit) as quit_input:
-                                self.key(event.vk, event.mod)
-                                quit_input.assert_not_called()
-                            self.assertIs(self.window.commandline_edit, edit)
-                            self.assertIs(self.window.keydown_hook.__self__, session)
-                            self.assertEqual(edit.getText(), text)
-                            self.assertEqual(edit.getSelection(), [0, len(text)])
-                            self.assertEqual(self.window.commandline_history, history)
+                                 '"' + str(document) + '.missing"', "unknown;raw;tail", r"%RC_MENU%\missing;arg"):
                         with self.subTest(layout=layout, text=text), patch.object(
                                 clnch_mainwindow.clnch_native, "popupContextMenu") as popup:
-                            self.input_action(text, unchanged)
+                            self.input_action(text, lambda text=text: unchanged(text, [0, len(text)]))
                             popup.assert_not_called()
-                    for path in (str(document), str(folder), str(folder) + "\\"):
+                    for path in (str(document), str(folder), str(folder) + "\\", "%rc_menu%", r"%RC_MENU%\a file.txt"):
                         for quoted in (False, True):
                             text = ('"' + path + '"' if quoted else path) + ';  "a b" one;two'
                             with self.subTest(layout=layout, text=text), patch.object(
                                     clnch_mainwindow.clnch_native, "popupContextMenu") as popup:
-                                self.input_action(text, lambda event=event: self.key(event.vk, event.mod))
-                                dirname, name = os.path.split(os.path.normpath(path))
+                                self.window.commandline_history = ["previous", text] if quoted else ["previous"]
+                                selection = [7, 2] if quoted else [3, 3]
+                                self.input_action(text, lambda text=text, selection=selection: unchanged(text, selection))
+                                dirname, name = os.path.split(os.path.normpath(os.path.expandvars(path)))
                                 self.assertEqual(popup.call_count, 1)
                                 self.assertEqual(popup.call_args.args[3:], (dirname, [name]))
-                                self.assertEqual(self.window.commandline_history[0], text)
+
+            def test_native_context_menu_real_cancel_keeps_session_until_next_escape(self):
+                document = data / "menu cancel.txt"
+                document.touch()
+                text = str(document)
+                clnch_ini.set("MISC", "default_keymap", "106")
+                (data / "custom.py").write_text(
+                    'def configure(window):\n'
+                    '    window.cmd_keymap["F8"] = window.command.ContextMenu\n', encoding="utf-8")
+                self.window.configure()
+                binding = self.window.cmd_keymap["C-BackSlash"]
+                event = next(event for event, func in self.window.cmd_keymap.table.items() if func is binding)
+                self.window.input_settings["HISTORY_MODE"] = "session"
+                self.window.commandline_history = ["previous", text]
+                user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+                user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+                user32.FindWindowW.restype = wintypes.HWND
+                ole = ctypes.WinDLL("ole32")
+                self.assertGreaterEqual(ole.CoInitialize(None), 0)
+                self.addCleanup(ole.CoUninitialize)
+
+                def exercise():
+                    edit = self.window.commandline_edit
+                    session = self.window.keydown_hook.__self__
+                    for escape in (True, False):
+                        ticks = []
+                        def cancel(escape=escape, ticks=ticks):
+                            # Run inside the Shell menu loop. EndMenu also guards against a missed Esc.
+                            if not user32.FindWindowW("#32768", None):
+                                return
+                            ticks.append(True)
+                            if escape and len(ticks) == 1:
+                                user32.PostMessageW(self.window.getHWND(), 0x0100, ckit.VK_ESCAPE, 1)
+                            else:
+                                user32.EndMenu()
+                        edit.setSelection([8, 3])
+                        self.window.setTimer(cancel, 100)
+                        try:
+                            with patch.object(self.window, "quit", wraps=self.window.quit) as quit_input:
+                                if escape:
+                                    self.key(event.vk, event.mod)
+                                else:
+                                    self.key(ckit.VK_F8)
+                                self.assertEqual(ticks, [True])
+                                quit_input.assert_not_called()
+                        finally:
+                            self.window.killTimer(cancel)
+                        self.assertIs(self.window.commandline_edit, edit)
+                        self.assertIs(self.window.keydown_hook.__self__, session)
+                        self.assertEqual(edit.getText(), text)
+                        self.assertEqual(edit.getSelection(), [8, 3])
+                        self.assertEqual(self.window.commandline_history, ["previous", text])
+                    self.key(ckit.VK_ESCAPE)
+                    self.assertEqual(edit.getText(), "")
+                self.input_action(text, exercise)
 
             def test_native_missing_drive_and_registered_name_whitespace(self):
                 self.window.input_settings.update(HISTORY_MODE="session")

@@ -660,6 +660,7 @@ print(json.dumps({k: v for k, v in vars(strings).items() if k.isupper()}))
                        b"| Operation | Keys |\n|---|---|\n| Save | Enter |\n"),
                    "docs/en/extensions.md": b"# Python Extensions\n\n```python\npass\n```\n",
                    "docs/en/licenses.md": (ROOT / "docs/en/licenses.md").read_bytes(),
+                   "docs/en/release_notes.md": (ROOT / "docs/en/release_notes.md").read_bytes(),
                    "LICENSE.md": b"license",
                    "ckit/LICENSE.md": b"ckit license", "pyauto/LICENSE.md": b"pyauto license",
                    "third_party/doxygen/bin/doxygen.exe": b"tool"}
@@ -698,7 +699,8 @@ print(json.dumps({k: v for k, v in vars(strings).items() if k.isupper()}))
             self.assertIn("OUTPUT_LANGUAGE = English", config)
             self.assertIn("ENABLED_SECTIONS = english", config)
             self.assertIn("MARKDOWN_ID_STYLE = GITHUB", config)
-            self.assertIn("INPUT += docs/obj/en/commands.md docs/obj/en/extensions.md docs/obj/en/licenses.md", config)
+            self.assertIn("INPUT += docs/obj/en/commands.md docs/obj/en/extensions.md "
+                          "docs/obj/en/licenses.md docs/obj/en/release_notes.md", config)
             self.assertEqual((output / "language.txt").read_text(encoding="utf-8"), "en\n")
             self.assertEqual((output / "images/app_icon.png").read_bytes(), b"image")
             staged = (self.root / "docs/obj/en/commands.md").read_text(encoding="utf-8")
@@ -709,6 +711,8 @@ print(json.dumps({k: v for k, v in vars(strings).items() if k.isupper()}))
                 "# Python Extensions\n", "# Python Extensions {#extensions}\n", 1))
             licenses = (self.root / "docs/obj/en/licenses.md").read_text(encoding="utf-8")
             self.assertEqual(licenses, sources["docs/en/licenses.md"].decode().replace("\r\n", "\n"))
+            self.assertEqual((self.root / "docs/obj/en/release_notes.md").read_bytes(),
+                             sources["docs/en/release_notes.md"])
             for source, name in (("LICENSE.md", "recraftlaunch"),
                                  ("ckit/LICENSE.md", "ckit"), ("pyauto/LICENSE.md", "pyauto")):
                 self.assertEqual((self.root / f"docs/obj/en/license_{name}.md").read_bytes(), sources[source])

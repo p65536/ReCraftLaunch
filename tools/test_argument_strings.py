@@ -109,6 +109,78 @@ class ArgumentStringTests(unittest.TestCase):
                             self.line.appendHistory.assert_called_once_with(text)
                             self.line.quit.assert_called_once_with()
 
+    def test_direct_environment_paths_preserve_arguments_history_and_association(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "日本語; My Folder"
+            folder.mkdir()
+            file = folder / "tool file.txt"
+            file.touch()
+            self.enterContext(patch.dict(os.environ, RC_ROOT=root, RC_FOLDER=str(folder),
+                                         RC_NAME=file.name, RC_DOC=str(file)))
+            raw = '  "%RC_ROOT%" "" a;b  '
+            for target, expected in (("%rc_folder%", folder), ("%RC_FOLDER%", folder),
+                                     (r'"%rc_folder%\%RC_NAME%"', file), ("%RC_DOC%", file)):
+                text = target + ";" + raw
+                with self.subTest(text=text):
+                    self.assertEqual(self.enter(text), (None, str(expected), raw, str(expected.parent)))
+                    self.line.appendHistory.assert_called_with(text)
+            self.window.association_list = [("*.txt", Mock())]
+            self.line.planCommand = Mock()
+            self.assertTrue(self.window.commandline_list[-1].onEnter(self.line, text, 4))
+            _, info, history = self.line.planCommand.call_args.args
+            self.assertEqual((info.args, info.arg_string, history),
+                             ([str(file), "%RC_ROOT%", "", "a;b"], f'"{file}" ' + raw, text))
+
+    def test_direct_path_expansion_is_literal_first_and_single_pass(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+                os.environ, RC_DIR="expanded", RC_INDIRECT="%RC_DIR%"):
+            os.environ.pop("RC_ABSENT", None)
+            os.environ.pop("param", None)
+            for name in ("%RC_DIR%", "expanded", "expanded%RC_ABSENT%", "expanded%%",
+                         "expanded%param%", "expanded$RC_DIR", "expanded${RC_DIR}"):
+                (Path(root) / name).mkdir()
+            for name, expected in (("%RC_DIR%", "%RC_DIR%"), ("%RC_INDIRECT%", "%RC_DIR%"),
+                                   ("%RC_DIR%%RC_ABSENT%", "expanded%RC_ABSENT%"),
+                                   ("%RC_DIR%%%", "expanded%%"), ("%RC_DIR%%param%", "expanded%param%"),
+                                   ("%RC_DIR%$RC_DIR", "expanded$RC_DIR"),
+                                   ("%RC_DIR%${RC_DIR}", "expanded${RC_DIR}")):
+                text = str(Path(root) / name)
+                with self.subTest(text=text):
+                    self.assertEqual(self.enter(text)[1], str(Path(root) / expected))
+            self.configure({"%rc_dir%": {"target": {"link": "registered.exe"}}})
+            self.assertEqual(self.enter("%RC_DIR%")[1], "registered.exe")
+            url = "https://example.org/%RC_DIR%;%RC_DIR%"
+            self.assertEqual(self.enter(url)[1], url)
+
+    def test_environment_completion_directory_and_original_offset(self):
+        self.window.launcher = self.launcher
+        self.window.commandline_history = []
+        self.window.input_settings = {"COMPLETION_MODE": "standard"}
+        self.window.commandline_edit = SimpleNamespace(getAutoComplete=lambda: True)
+        handlers = commandline._LauncherInputHandlers(self.window)
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, RC_DIR="expanded"):
+            literal = Path(root) / "%RC_DIR%"
+            literal.mkdir()
+            text = str(literal) + "\\Do"
+            update = ckit.EditWidget.UpdateInfo(text, [len(text)] * 2)
+            with patch.object(commandline.clnch_native, "findFile", return_value=[
+                    ("doc.txt", 0, 0, 0), ("Documents", 0, 0, ckit.FILE_ATTRIBUTE_DIRECTORY)]) as find:
+                for path in (literal, Path(root) / "expanded"):
+                    candidates, start = handlers.onCandidate(update)
+                    self.assertEqual(candidates, ["Documents" + ("/" if ckit.pathSlash() else "\\"), "doc.txt"])
+                    self.assertEqual(start, len(text) - 2)
+                    find.assert_called_with(ckit.joinPath(str(path), "*"), use_cache=True)
+                    if path == literal:
+                        literal.rmdir()
+                for mode, enabled in (("off", True), ("commands", True), ("standard", False)):
+                    self.window.input_settings["COMPLETION_MODE"] = mode
+                    self.window.commandline_edit.getAutoComplete = Mock(return_value=enabled)
+                    find.reset_mock()
+                    with patch.object(os.path, "isdir") as isdir:
+                        self.assertEqual(handlers.onCandidate(update)[0], [])
+                        isdir.assert_not_called()
+                        find.assert_not_called()
+
     def test_unmatched_and_extra_quotes_do_not_match_or_change_input(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "日本語 file.txt"
@@ -350,6 +422,21 @@ class ArgumentStringTests(unittest.TestCase):
                         self.window, SimpleNamespace(args=[text], arg_string=text))
                     popup.assert_called_once_with(1, 20, 1, directory, [file.name])
 
+    def test_remapped_context_menu_keeps_input_and_history_in_both_keymaps(self):
+        ckit.Keymap.init()
+        self.window.cmd_keymap, self.window.keymap = ckit.Keymap(), ckit.Keymap()
+        binding = ckit.CommandMap(self.window).ContextMenu
+        handlers = commandline._LauncherInputHandlers(self.window)
+        text = f'"{__file__}";raw;tail'
+        for keymap, vk in ((self.window.cmd_keymap, ckit.VK_F8), (self.window.keymap, ckit.VK_F9)):
+            keymap[ckit.KeyEvent(vk, 0)] = binding
+            line = SimpleNamespace(getText=lambda: text, executeCommand=Mock())
+            self.assertTrue(handlers.onKeyDown(line, vk, 0))
+            args, kwargs = line.executeCommand.call_args
+            self.assertIs(args[0], binding)
+            self.assertEqual((args[1].args, args[1].arg_string, args[2], kwargs),
+                             ([text], text, None, {"quit": False}))
+
     def test_context_menu_missing_target_does_not_execute_or_commit_input(self):
         ckit.Keymap.init()
         self.window.cmd_keymap, self.window.keymap = ckit.Keymap(), ckit.Keymap()
@@ -365,6 +452,8 @@ class ArgumentStringTests(unittest.TestCase):
         self.window.cmd_keymap["C-Slash"] = lambda info: None
         commandline._LauncherInputHandlers(self.window).onKeyDown(line, ckit.VK_OEM_2, ckit.MODKEY_CTRL)
         line.executeCommand.assert_called_once()
+        args, kwargs = line.executeCommand.call_args
+        self.assertEqual((args[2], kwargs), (line.getText(), {"quit": True}))
 
     def test_normalization_keeps_spaces_and_selection_in_standard_and_custom_sessions(self):
         texts = ("cmd  arg", "cmd;one  two", r"C:\My  Tools\app.exe",

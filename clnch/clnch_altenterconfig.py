@@ -5,6 +5,7 @@ import subprocess
 import urllib.parse
 
 import clnch_strings as strings
+from clnch_cmdstore import _existing_input_path
 from clnch_inisettings import IniSetting
 
 ACTIONS = {
@@ -88,8 +89,9 @@ def build_action(settings, text, key=""):
         return None
     if not key and (mode == "properties" or settings["properties_first"]):
         path = text[1:-1] if text.startswith('"') and text.endswith('"') else text
-        if os.path.exists(path):
-            return ("properties", os.path.abspath(path), "", "")
+        target = _existing_input_path(path)
+        if target is not None:
+            return ("properties", os.path.abspath(target), "", "")
         if mode == "properties":
             raise FileNotFoundError(strings.ALT_ENTER_PATH_ERROR.format(path=path))
     if mode == "web":

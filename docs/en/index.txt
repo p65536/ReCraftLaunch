@@ -98,7 +98,14 @@ You can paste a quoted path such as ``"C:\Program Files"`` from Explorer's "Copy
 Only one pair of double quotes enclosing the entire path is removed; history keeps the original input.
 To pass arguments, append ``;`` and Windows-style arguments, for example ``"C:\Tools\app.exe";"a b.txt" ""``. Everything after the first ``;`` is passed unchanged.
 
+You can use environment variables in file and folder paths, including when opening a context menu. Examples include ``%USERPROFILE%``, ``%TEMP%``, ``%WINDIR%\notepad.exe`` and ``"%USERPROFILE%\My Folder"``.
+If the path exists exactly as typed, it takes priority. Otherwise, ReCraftLaunch expands each variable once, ignoring case and leaving undefined variables unchanged.
+History keeps the original input. Variables in arguments and directly entered URLs remain unchanged.
+
 Enter a file or folder path and press :kbd:`Ctrl+\\` (106-key layout) or :kbd:`Ctrl+/` (101-key layout) to open its context menu. One pair of double quotes enclosing the whole path is also accepted. Text after the first ``;`` is excluded from the target path.
+Pressing :kbd:`Esc`, clicking outside the menu, or choosing a menu item keeps the input session open and preserves the text, cursor position, and selection. History entries and their order stay unchanged.
+After the menu closes, pressing :kbd:`Esc` again in the input field clears the text. If focus moves to another application, the "Input when inactive" setting applies.
+
 If the target does not exist, or input is empty or only a registered name, nothing runs and input, selection, and history are preserved.
 For a missing drive, ``Y:``, ``Y:\``, and ``Y:\something`` also retain input on :kbd:`Enter`, without execution or history changes. ``C:`` opens the root when that drive exists.
 
@@ -447,6 +454,10 @@ Candidates are generated according to "Completion candidates" only when auto-com
 Candidates that differ only in letter case are combined. When history matches a registered command name, the registered spelling takes priority; otherwise, the first candidate's spelling is retained. History, paths, URLs, and arguments are not converted wholesale to lowercase.
 Auto-completion defaults to "Off". This suppresses candidate display and insertion regardless of "Completion candidates", including completion with :kbd:`Tab`, :kbd:`Space` configured for candidate navigation, and the arrow keys.
 With auto-completion on, candidates are inserted automatically; press :kbd:`Tab` to complete the common prefix, or use the arrow keys to select a candidate. Turning auto-completion off during input closes the visible candidate list. Normal text input, command execution, and history recording are unaffected.
+
+File and folder completion looks in the folder as typed if it exists. Otherwise, it expands environment variables to locate the folder.
+For example, choosing ``Documents`` after typing ``%USERPROFILE%\Do`` gives ``%USERPROFILE%\Documents\``. This also works for paths in arguments. Variable names themselves are not completed.
+
 :kbd:`Space` inserts a space. When candidates are visible, :kbd:`Esc` first closes the candidate list; with the list closed, it clears the input.
 On a shared PC, choose "Keep for this session" or "Do not keep" if you do not want history retained after exit.
 Changing history to 'Do not keep' or 'Keep for this session' clears the current history and deletes previously saved history. Deleted history cannot be restored.
@@ -569,6 +580,7 @@ Plain Alt+Enter offers the four actions below. The other three keys offer Disabl
 - **Prefer properties for existing paths** (plain Alt+Enter only): When forwarding to an application or web search is selected, this option prioritizes opening properties if the input matches an existing file or folder.
 
 Prefer properties for existing paths defaults to on. When the action is Disabled, even an existing path does nothing.
+Both properties options expand environment variables if the path does not exist as typed. Input sent to an application or web search keeps the variable names as typed.
 Turning this option off forwards existing paths to the configured application or web search.
 The three keys with Ctrl / Shift offer no properties options and always forward existing paths to the configured application or web search.
 

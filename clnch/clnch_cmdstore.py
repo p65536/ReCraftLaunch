@@ -23,6 +23,21 @@ def unquote_path(path):
     return path
 
 
+def _expand_input_path(path):
+    """Expand Windows environment names once, without registered-command macros."""
+    return re.sub(r"%([^%]*)%", lambda match: os.environ.get(match[1], match[0]), path)
+
+
+def _existing_input_path(path):
+    if os.path.exists(path):
+        return path
+    if isinstance(path, str) and "%" in path:
+        expanded = _expand_input_path(path)
+        if expanded != path and os.path.exists(expanded):
+            return expanded
+    return None
+
+
 def validate_link(link, name=None):
     """Reject explicit relative Windows paths. Include the command context when given."""
     path = unquote_path(link.strip())

@@ -7,6 +7,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from version_info import source_version
+
 
 class Links(HTMLParser):
     def __init__(self):
@@ -92,6 +94,14 @@ for page in pages:
         assert 'href="rst2html_pygments.css"' in text, f"Missing document stylesheet: {page.name}"
     if page.name == "index.html":
         assert "./release_notes.html" in links.links, "Missing release notes link in the manual"
+    if page.name == "release_notes.html":
+        heading = re.search(r"<h1\b[^>]*>(.*?)</h1>", text, re.DOTALL)
+        assert heading, f"{language}/{page.name}: Missing version heading"
+        title = Links()
+        title.feed(heading[1])
+        version = "".join(title.text).strip().partition(" - ")[0]
+        expected = source_version()
+        assert version == expected, f"{language}/{page.name}: First heading version {version!r}, expected {expected!r}"
     if page.name == "commands.html":
         assert '<table class="markdownTable' in text, "Missing rendered operation table"
     if page.name == "extensions.html":
