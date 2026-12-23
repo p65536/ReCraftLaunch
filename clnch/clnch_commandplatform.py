@@ -154,16 +154,25 @@ def split_commandline_target(text):
     return (target[0] if target else "", text[end + 1:])
 
 
-# Resolve an existing target before returning its folder; never use a missing path's parent.
+# Resolve the target's folder, including absolute paths whose target no longer exists.
 def _get_target_dir(path, workdir=""):
     if not path:
         return None
 
     path = os.fspath(path)
     unquoted = unquote_path(path)
-    if os.path.isabs(unquoted):
+    absolute = os.path.isabs(unquoted)
+    if absolute:
         path = unquoted
     candidate = os.path.join(workdir, path) if workdir else path
+    if absolute:
+        abs_path = os.path.abspath(candidate)
+        if os.path.isfile(candidate):
+            return os.path.dirname(abs_path)
+        # Preserve the directory form even if the target is unavailable.
+        if os.path.isdir(candidate) or not os.path.basename(path):
+            return abs_path
+        return os.path.dirname(abs_path)
     if not (os.path.isfile(candidate) or os.path.isdir(candidate)):
         candidate = resolve_system_executable(path)
         if not candidate:

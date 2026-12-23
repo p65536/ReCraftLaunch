@@ -405,6 +405,163 @@ class JsonCommandTests(unittest.TestCase):
         self.run_command("a", mod=4)
         self.assertEqual(self.calls, [])
 
+    def test_folder_defaults_check_the_folder_to_open_after_a_target_disappears(self):
+        cases = (
+            ("file", True, True, True), ("file", True, True, False),
+            ("file", False, True, True), ("file", False, True, False),
+            ("file", False, False, True), ("file", False, False, False),
+            ("folder", True, True, True), ("folder", True, True, False),
+            ("folder", False, False, True), ("folder", False, False, False),
+        )
+        for index, (kind, link_exists, folder_exists, mapped_exists) in enumerate(cases):
+            with self.subTest(kind=kind, link=link_exists, folder=folder_exists, mapped=mapped_exists):
+                root = Path(self.temp.name) / str(index)
+                source = root / "program"
+                folder = source / "bin"
+                folder.mkdir(parents=True)
+                target = folder / "tool.exe"
+                if kind == "file":
+                    target.touch()
+                    link = str(target)
+                else:
+                    link = str(folder) + "\\"
+                destination = root / "related"
+                mapped = destination / "bin"
+                if mapped_exists:
+                    mapped.mkdir(parents=True)
+                self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+                    CTRL_SHIFT_ACTION="mapped_folder", SOURCE_ROOTS=(str(source),),
+                    CTRL_DESTINATION_ROOT=str(destination), CTRL_SHIFT_DESTINATION_ROOT=str(destination))
+                self.configure({"tool": {"target": action(link)}})
+                if kind == "file" and not link_exists:
+                    target.unlink()
+                if not folder_exists:
+                    folder.rmdir()
+                for mod, expected, exists in ((2, mapped, mapped_exists), (4, folder, folder_exists),
+                                              (6, mapped, mapped_exists)):
+                    self.calls.clear()
+                    self.run_command("tool", mod=mod)
+                    self.assertEqual(self.calls, [(None, str(expected), "", "")] if exists else [])
+
+    def test_folder_defaults_use_the_target_type_if_it_disappears_during_lookup(self):
+        for kind in ("file", "folder"):
+            for mod in (2, 4):
+                with self.subTest(kind=kind, mod=mod):
+                    root = Path(self.temp.name) / f"{kind}-{mod}"
+                    source = root / "program"
+                    destination = root / "related"
+                    folder = source / "bin"
+                    mapped = destination / "bin"
+                    folder.mkdir(parents=True)
+                    mapped.mkdir(parents=True)
+                    if kind == "file":
+                        target = folder / "tool.exe"
+                        target.touch()
+                        link = str(target)
+                        query, remove = "isfile", target.unlink
+                    else:
+                        target = folder
+                        link = str(target) + "\\"
+                        query, remove = "isdir", target.rmdir
+                    original = getattr(os.path, query)
+
+                    def disappear(path, original=original, target=target, remove=remove):
+                        found = original(path)
+                        if found and Path(path) == target:
+                            remove()
+                        return found
+
+                    self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+                        SOURCE_ROOTS=(str(source),), CTRL_DESTINATION_ROOT=str(destination))
+                    self.configure({"tool": {"target": action(link)}})
+                    self.calls.clear()
+                    with patch.object(os.path, query, side_effect=disappear):
+                        self.run_command("tool", mod=mod)
+                    self.assertFalse(target.exists())
+                    expected = mapped if mod == 2 else folder
+                    calls = [] if mod == 4 and kind == "folder" else [(None, str(expected), "", "")]
+                    self.assertEqual(self.calls, calls)
+
+    def test_folder_defaults_map_an_unavailable_unc_source(self):
+        source = r"\\recraft-test-server\share\program"
+        destination = Path(self.temp.name) / "related"
+        mapped = destination / "bin"
+        mapped.mkdir(parents=True)
+        original_isfile, original_isdir = os.path.isfile, os.path.isdir
+
+        def isfile(path):
+            return False if str(path).startswith(source) else original_isfile(path)
+
+        def isdir(path):
+            return False if str(path).startswith(source) else original_isdir(path)
+
+        self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+            SOURCE_ROOTS=(source,), CTRL_DESTINATION_ROOT=str(destination))
+        for link, matches in ((source + r"\bin\tool.exe", True), (source + "\\bin\\", True),
+                              (source + r"2\bin\tool.exe", False)):
+            with self.subTest(link=link):
+                self.configure({"tool": {"target": action(link)}})
+                self.calls.clear()
+                with (patch.object(os.path, "isfile", side_effect=isfile),
+                      patch.object(os.path, "isdir", side_effect=isdir)):
+                    self.run_command("tool", mod=4)
+                    self.assertEqual(self.calls, [])
+                    self.run_command("tool", mod=2)
+                self.assertEqual(self.calls, [(None, str(mapped), "", "")] if matches else [])
+
+    def test_folder_defaults_require_a_directory_at_the_path_to_open(self):
+        root = Path(self.temp.name)
+        source = root / "program"
+        destination = root / "related"
+        source.mkdir()
+        occupied = source / "bin"
+        occupied.touch()
+        mapped = destination / "bin"
+        mapped.mkdir(parents=True)
+        self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+            SOURCE_ROOTS=(str(source),), CTRL_DESTINATION_ROOT=str(destination))
+        self.configure({"tool": {"target": action(str(occupied / "tool.exe"))}})
+        self.run_command("tool", mod=4)
+        self.assertEqual(self.calls, [])
+        self.run_command("tool", mod=2)
+        self.assertEqual(self.calls, [(None, str(mapped), "", "")])
+        mapped.rmdir()
+        mapped.touch()
+        self.calls.clear()
+        self.run_command("tool", mod=2)
+        self.assertEqual(self.calls, [])
+
+    def test_folder_defaults_resolve_extensionless_file_and_dotted_directory(self):
+        root = Path(self.temp.name)
+        source = root / "program"
+        folder = source / "with.dot"
+        folder.mkdir(parents=True)
+        target = folder / "extensionless"
+        target.touch()
+        destination = root / "related"
+        mapped = destination / folder.name
+        mapped.mkdir(parents=True)
+        self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+            SOURCE_ROOTS=(str(source),), CTRL_DESTINATION_ROOT=str(destination))
+        self.configure({"file": {"target": action(str(target))}, "folder": {"target": action(str(folder))}})
+        for name in ("file", "folder"):
+            for mod, expected in ((2, mapped), (4, folder)):
+                self.calls.clear()
+                self.run_command(name, mod=mod)
+                self.assertEqual(self.calls, [(None, str(expected), "", "")])
+        target.unlink()
+        for mod, expected in ((2, mapped), (4, folder)):
+            self.calls.clear()
+            self.run_command("file", mod=mod)
+            self.assertEqual(self.calls, [(None, str(expected), "", "")])
+        folder.rmdir()
+        # An unavailable directory without a separator is treated as a file path,
+        # even when both the originally intended mapped folder and its parent exist.
+        for mod, expected in ((2, destination), (4, source)):
+            self.calls.clear()
+            self.run_command("folder", mod=mod)
+            self.assertEqual(self.calls, [(None, str(expected), "", "")])
+
     def test_folder_defaults_resolve_aliases_variables_relative_paths_and_os_names(self):
         root = Path(self.temp.name)
         folder = root / "program" / "bin"
@@ -434,8 +591,16 @@ class JsonCommandTests(unittest.TestCase):
                     self.window.commandline_edit.getText = lambda: "outer;ignored"
                     self.window.cmd_keymap["F12"](None)
                     self.assertEqual(self.clipboard, [link])
-        for link in (str(folder / "missing.exe"), "missing.exe"):
-            self.configure({"missing": {"target": action(link)}})
+        target.unlink()
+        for link in (str(target), '"%RECRAFT_FOLDER%/tool.exe"'):
+            with patch.dict(os.environ, RECRAFT_FOLDER=str(folder)):
+                self.configure({"outer": {"target": action("child")}, "child": {"target": action(link)}})
+                for mod, expected in ((4, folder), (2, mapped)):
+                    self.calls.clear()
+                    self.run_command("outer", mod=mod)
+                    self.assertEqual(self.calls, [(None, str(expected), "", "")])
+        for link in ("missing.exe", "https://example.org/"):
+            self.configure({"missing": {"target": action(link, workdir=str(folder))}})
             with patch.object(platform, "resolve_system_executable", return_value=None):
                 for mod in (2, 4):
                     self.calls.clear()
@@ -978,6 +1143,26 @@ class JsonCommandTests(unittest.TestCase):
         for mod in (2, 4):
             with self.assertRaises(ValueError):
                 self.run_command("outer", mod=mod)
+
+    def test_folder_macros_resolve_missing_absolute_paths_for_all_modifier_defaults(self):
+        root = Path(self.temp.name)
+        source = root / "program"
+        destination = root / "related"
+        folder = source / "bin"
+        mapped = destination / "bin"
+        folder.mkdir(parents=True)
+        mapped.mkdir(parents=True)
+        target = folder / "missing tool.exe"
+        self.configure({"outer": {"target": action("child")}, "child": {"target": action("%param%")}})
+        self.window.modifier_settings["SOURCE_ROOTS"] = (str(source),)
+        for modifier, mod in (("CTRL", 2), ("SHIFT", 4), ("CTRL_SHIFT", 6)):
+            self.window.modifier_settings[modifier + "_DESTINATION_ROOT"] = str(destination)
+            for default, expected in (("target_folder", folder), ("mapped_folder", mapped)):
+                with self.subTest(modifier=modifier, default=default):
+                    self.window.modifier_settings[modifier + "_ACTION"] = default
+                    self.calls.clear()
+                    self.run_command("outer", [str(target)], mod=mod)
+                    self.assertEqual(self.calls, [(None, str(expected), "", "")])
 
     def test_main_drop_opens_json_editor_with_all_paths(self):
         self.configure({})

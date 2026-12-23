@@ -1,5 +1,10 @@
 # ReCraftLaunch Release Notes {#release_notes}
 
+## 1.0.3 - 2026-12-23
+
+- **Improvements**
+  - You can now open a registered command's containing folder from its absolute `Link` path even after the target disappears. Folder-root replacement also works when the original containing folder is unavailable, provided the resulting folder exists.
+
 ## 1.0.2 - 2026-12-12
 
 - **Improvements**

@@ -489,11 +489,12 @@ Each modifier supports four choices:
 
 1. **Do nothing**: Holding the modifier key does not launch anything.
 2. **Run Enter action**: Runs the target exactly as if Enter was pressed without modifiers.
-3. **Open containing folder**: Opens the folder containing the target file in Explorer (default for :kbd:`Shift+Enter`).
+3. **Open containing folder**: Opens the target's containing folder in Explorer (default for :kbd:`Shift+Enter`).
 4. **Folder-root replacement**: Automatically replaces a configured base path before opening.
 
 Containing-folder and folder-root replacement actions resolve aliases and expand environment variables and runtime macros before locating the actual target. If the result is a relative path, no folder opens and the console reports an error with the command name and Link. Bare executable names are searched through PATH/PATHEXT, then Windows App Paths.
-A file uses its parent folder; a directory uses itself. If the target cannot be located, nothing opens. This lookup does not apply to the text copied by F12.
+An existing file uses its parent folder. An existing directory uses itself. If an absolute Link path no longer exists, a trailing ``\`` or ``/`` indicates the directory itself, and other paths use their parent folder. If the path cannot be determined, such as when a bare executable name cannot be resolved, nothing opens. This lookup does not apply to the text copied by F12.
+The containing-folder action requires that folder to exist. Folder-root replacement requires the resulting folder to exist.
 
 .. figure:: images/config_modifiers_mapping.png
    :alt: Folder-root replacement settings for Ctrl
@@ -502,7 +503,7 @@ A file uses its parent folder; a directory uses itself. If the target cannot be 
 
 **How folder-root replacement works:**
 
-Take the folder containing the command's target, replace its matching source root with the destination root, and open the resulting folder.
+Take the command target's containing folder, replace its matching source root with the destination root, and open the resulting folder. The target and its original containing folder may be unavailable as long as the resulting folder exists.
 
 .. list-table::
    :header-rows: 1

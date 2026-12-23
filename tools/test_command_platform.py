@@ -14,7 +14,7 @@ import clnch_commandplatform as platform
 
 
 class CommandPlatformTests(unittest.TestCase):
-    def test_target_directory_requires_a_real_file_or_directory(self):
+    def test_target_directory_resolves_existing_paths_and_missing_absolute_paths(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd() / "build") as directory:
             folder = Path(directory)
             target = folder / "tool.exe"
@@ -25,11 +25,33 @@ class CommandPlatformTests(unittest.TestCase):
                     self.assertEqual(platform._get_target_dir(path), directory)
             self.assertEqual(platform._get_target_dir("tool.exe", directory), directory)
             self.assertEqual(platform._get_target_dir(os.fsencode(target)), os.fsencode(directory))
+            target.unlink()
+            missing_folder = folder / "removed"
+            missing_folder.mkdir()
+            missing_folder.rmdir()
+            for path, expected in (
+                (str(target), directory), ('"' + str(target) + '"', directory),
+                (os.fsencode(target), os.fsencode(directory)),
+                (str(missing_folder), directory),
+                (str(missing_folder / "tool.exe"), str(missing_folder)),
+                (str(missing_folder) + "\\", str(missing_folder)),
+                (str(missing_folder) + "/", str(missing_folder)),
+                ('"' + str(missing_folder) + '\\"', str(missing_folder)),
+            ):
+                with self.subTest(path=path):
+                    self.assertEqual(platform._get_target_dir(path), expected)
+            self.assertEqual(platform.get_mapped_directory(str(target), (directory,), directory), directory)
+            self.assertEqual(platform.get_mapped_directory(str(missing_folder), (directory,), directory), directory)
+            self.assertEqual(platform.get_mapped_directory(str(missing_folder) + "\\", (directory,), directory),
+                             str(missing_folder))
+            self.assertEqual(platform.get_mapped_directory(str(missing_folder) + "\\", (str(missing_folder),),
+                                                            directory), directory)
             with patch.object(platform, "resolve_system_executable", return_value=None):
-                for path in (str(folder / "missing.exe"), "missing.exe", "missing/sub.exe", "https://example.org/"):
+                for path in ("missing.exe", "missing/sub.exe", "https://example.org/"):
                     with self.subTest(path=path):
                         self.assertIsNone(platform._get_target_dir(path))
                         self.assertIsNone(platform.get_mapped_directory(path, (directory,), directory))
+                self.assertIsNone(platform._get_target_dir("tool.exe", directory))
 
     def test_target_directory_reuses_os_lookup_and_checks_the_result(self):
         with tempfile.TemporaryDirectory() as directory:

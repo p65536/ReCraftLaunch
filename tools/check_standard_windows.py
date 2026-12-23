@@ -4617,18 +4617,94 @@ if not close_output:
                                 self.invoke("outer", mod=ckit.MODKEY_CTRL)
                                 self.pump(lambda: ckit.JobQueue.defaultQueue().numItems() == 0)
                                 opened.assert_called_once_with(None, str(data), "", "")
-                    for link in (str(data / "missing.exe"), "missing-" + uuid.uuid4().hex + ".exe"):
+                    for link, expected in ((str(data / "missing.exe"), str(data)),
+                                           ("missing-" + uuid.uuid4().hex + ".exe", None)):
                         self.apply({"missing": {"target": {"link": link}}})
-                        self.window.modifier_settings["SOURCE_ROOTS"] = (str(ROOT), str(data))
+                        self.window.modifier_settings["SOURCE_ROOTS"] = (str(data), str(ROOT))
                         with patch.object(clnch_commandexecutor, "shellExecute") as opened:
                             for mod in (ckit.MODKEY_CTRL, ckit.MODKEY_SHIFT):
                                 self.invoke("missing", mod=mod)
-                            self.pump(lambda: ckit.JobQueue.defaultQueue().numItems() == 0)
-                            opened.assert_not_called()
+                                self.pump(lambda: ckit.JobQueue.defaultQueue().numItems() == 0)
+                                if expected is None:
+                                    opened.assert_not_called()
+                                else:
+                                    opened.assert_called_once_with(None, expected, "", "")
+                                opened.reset_mock()
                 notepad = clnch_commandplatform.resolve_system_executable("notepad.exe")
                 self.assertIsNotNone(notepad)
                 self.assertEqual(clnch_commandplatform._get_target_dir("notepad.exe"),
                                  str(Path(notepad).resolve().parent))
+
+            def test_native_folder_defaults_after_target_disappears(self):
+                import clnch_commandexecutor
+
+                source = data / "disappearing-source"
+                destination = data / "disappearing-destination"
+                folder = source / "bin"
+                mapped = destination / "bin"
+                folder.mkdir(parents=True)
+                mapped.mkdir(parents=True)
+                target = folder / "tool.exe"
+                target.touch()
+                self.apply({"file": {"target": {"link": str(target)}},
+                            "folder": {"target": {"link": str(folder) + "\\"}}})
+                self.window.modifier_settings.update(CTRL_ACTION="mapped_folder", SHIFT_ACTION="target_folder",
+                    SOURCE_ROOTS=(str(source),), CTRL_DESTINATION_ROOT=str(destination))
+                target.unlink()
+                with patch.object(clnch_commandexecutor, "shellExecute") as opened:
+                    for phase in ("file missing", "folder missing", "destination missing"):
+                        if phase == "folder missing":
+                            folder.rmdir()
+                        elif phase == "destination missing":
+                            mapped.rmdir()
+                        for name in ("file", "folder"):
+                            for mod, expected in ((ckit.MODKEY_CTRL, mapped), (ckit.MODKEY_SHIFT, folder)):
+                                with self.subTest(phase=phase, name=name, mod=mod):
+                                    self.input_action(name, lambda mod=mod: self.key(ckit.VK_RETURN, mod))
+                                    self.pump(lambda: ckit.JobQueue.defaultQueue().numItems() == 0)
+                                    if expected.is_dir():
+                                        opened.assert_called_once_with(None, str(expected), "", "")
+                                    else:
+                                        opened.assert_not_called()
+                                    opened.reset_mock()
+
+            def test_native_mapped_folder_when_the_target_disappears_during_lookup(self):
+                import clnch_commandexecutor
+
+                source = data / "lookup-race-source"
+                destination = data / "lookup-race-destination"
+                self.window.modifier_settings.update(CTRL_ACTION="mapped_folder",
+                    SOURCE_ROOTS=(str(source),), CTRL_DESTINATION_ROOT=str(destination))
+                for kind in ("file", "folder"):
+                    with self.subTest(kind=kind):
+                        folder = source / kind
+                        mapped = destination / kind
+                        folder.mkdir(parents=True)
+                        mapped.mkdir(parents=True)
+                        if kind == "file":
+                            target = folder / "tool.exe"
+                            target.touch()
+                            link = str(target)
+                            query, remove = "isfile", target.unlink
+                        else:
+                            target = folder
+                            link = str(target) + "\\"
+                            query, remove = "isdir", target.rmdir
+                        original = getattr(os.path, query)
+
+                        def disappear(path, original=original, target=target, remove=remove):
+                            found = original(path)
+                            if found and Path(path) == target:
+                                remove()
+                            return found
+
+                        self.apply({"race": {"target": {"link": link}}})
+                        with (patch.object(os.path, query, side_effect=disappear),
+                              patch.object(clnch_commandexecutor, "shellExecute") as opened):
+                            self.input_action("race", lambda: self.key(ckit.VK_RETURN, ckit.MODKEY_CTRL))
+                            self.pump(lambda: ckit.JobQueue.defaultQueue().numItems() == 0)
+                        self.assertFalse(target.exists())
+                        opened.assert_called_once_with(None, str(mapped), "", "")
 
             def test_native_folder_jobs_keep_input_responsive_and_queue_order(self):
                 import clnch_commandexecutor
